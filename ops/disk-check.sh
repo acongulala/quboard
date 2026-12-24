@@ -1,5 +1,5 @@
 #!/bin/bash
-# Twice a day (01:00 and 13:00 WIB): record disk use, estimate days left, warn at login, in the journal and on Telegram.
+# Twice a day (10:00 and 22:00 WIB): record disk use, estimate days left, warn at login, in the journal and on Telegram.
 set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 STATE=${QMS_DISK_STATE:-/var/lib/qms-disk}; mkdir -p "$STATE"; touch "$STATE/history"

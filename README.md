@@ -48,7 +48,7 @@ Implement `Module` in `src/modules/types.ts`, add a migration, register it in `s
 | Database matches the chain | `docker compose exec indexer node ops/verify.ts` |
 | Logs | `docker compose logs -f indexer` |
 | Health | `curl 127.0.0.1:8080/health` |
-| Disk alarm (01:00 and 13:00 WIB; warns at login) | `ops/install-disk-check.sh`, `journalctl -t qms-disk` |
+| Disk alarm (10:00 and 22:00 WIB; warns at login) | `ops/install-disk-check.sh`, `journalctl -t qms-disk` |
 | Disk alarm on Telegram | `ops/telegram-setup.sh` (settings go to `/etc/qms-alert.env`, never in git) |
 
 If disk gets tight, the oldest raw logs can be dropped one partition (50,000 blocks) at a time, e.g. `DROP TABLE logs_p0`. Only per-transaction logs and future module backfills lose data; everything already derived stays.

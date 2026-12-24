@@ -13,7 +13,7 @@ cat > /etc/systemd/system/qms-disk.timer <<U
 Description=Twice-daily QMS disk usage check
 [Timer]
 OnBootSec=5min
-OnCalendar=*-*-* 01,13:00:00 Asia/Jakarta
+OnCalendar=*-*-* 10,22:00:00 Asia/Jakarta
 Persistent=true
 [Install]
 WantedBy=timers.target
