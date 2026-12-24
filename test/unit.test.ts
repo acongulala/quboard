@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isActivePool } from "../src/api/app.ts";
+import { isActivePool, searchKind, tokenLabel } from "../src/api/app.ts";
 import { qwap } from "../src/config.ts";
 import { decodeString, decodeTransfers, TOPIC, ZERO } from "../src/decode.ts";
 import { Pricing, type Pool } from "../src/modules/qwap.ts";
@@ -59,4 +59,19 @@ test("a pool is active while it holds liquidity or trades", () => {
   assert.equal(p(25, 0, "9", "9"), true, "liquidity arrived");
   assert.equal(p(0, 1, "0", "0"), true, "traded today");
   assert.equal(p(null, 0, "5", "5"), true, "liquidity of unknown value");
+});
+
+test("copies of the core tokens are called out", () => {
+  assert.equal(tokenLabel(qwap.usdc, "USDC"), "core");
+  assert.equal(tokenLabel("0x" + "1".repeat(40), "USDC"), "lookalike");
+  assert.equal(tokenLabel("0x" + "1".repeat(40), " u$sdc"), "lookalike");
+  assert.equal(tokenLabel("0x" + "1".repeat(40), "DFT"), null);
+  assert.equal(tokenLabel("0x" + "1".repeat(40), null), null);
+});
+
+test("search input is recognised by shape", () => {
+  assert.equal(searchKind("0x" + "aB".repeat(20)), "address");
+  assert.equal(searchKind("0x" + "0".repeat(64)), "hash");
+  assert.equal(searchKind("207511"), "block");
+  assert.equal(searchKind("usdc"), "text");
 });

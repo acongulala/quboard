@@ -6,7 +6,7 @@ import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyRequest } from "fastify";
 import { fileURLToPath } from "node:url";
 import type pg from "pg";
-import { config, qwap } from "../config.ts";
+import { config, coreTokens, qwap } from "../config.ts";
 import { buf, hex } from "../db.ts";
 import { errText, log } from "../log.ts";
 import { type Usage, usageReport } from "./usage.ts";
@@ -28,6 +28,17 @@ class Problem extends Error { statusCode: number; constructor(code: number, m: s
 /** Has liquidity worth at least a cent (or of unknown value), or traded in the last 24 hours. */
 export const isActivePool = (p: { tvl_usd: number | null; swaps_24h: number; token0: { reserve: string }; token1: { reserve: string } }) =>
   p.swaps_24h > 0 || (p.tvl_usd === null ? Number(p.token0.reserve) > 0 && Number(p.token1.reserve) > 0 : p.tvl_usd >= 0.01);
+
+/** "core": one of QWAP's launch tokens. "lookalike": uses the symbol of one, at another address. */
+export function tokenLabel(address: string, symbol: string | null): "core" | "lookalike" | null {
+  if (coreTokens.has(address)) return "core";
+  const s = symbol?.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
+  return s && [...coreTokens.values(), "QMS"].includes(s) ? "lookalike" : null;
+}
+/** What a search box entry could mean, before looking anything up. */
+export function searchKind(q: string): "address" | "hash" | "block" | "text" {
+  return /^0x[0-9a-f]{40}$/i.test(q) ? "address" : /^0x[0-9a-f]{64}$/i.test(q) ? "hash" : /^[0-9]{1,15}$/.test(q) ? "block" : "text";
+}
 
 export async function buildApp(pool: pg.Pool, usage?: Usage) {
   const app = Fastify({ logger: false, trustProxy: config.trustProxy, routerOptions: { maxParamLength: 100 } });
@@ -55,7 +66,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
       "- `*_usd` values are in **testnet USDC**, which has no real value.\n" +
       "- Lists are newest first. Pass `next` back as `before` to page.\n" +
       "- Holder counts and balances cover finalized blocks only." },
-    tags: ["Network", "Tokens", "QWAP", "Service"].map((name) => ({ name })),
+    tags: ["Network", "Tokens", "Wallets", "QWAP", "Service"].map((name) => ({ name })),
   } });
   await app.register(swaggerUi, { routePrefix: "/docs" });
 
@@ -94,6 +105,10 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
       synced: head > 0 && head - indexed <= 10, indexed_time: iso(r?.core_ts ?? null), checked_at: iso(r?.updated_at ?? null) };
   });
 
+  const traders = () => cached("traders", 120, async () => {
+    const [r] = await q("SELECT count(DISTINCT trader) AS n FROM dex_swaps WHERE ts > $1::timestamptz - interval '24 hours'", [(await status()).indexed_time]);
+    return n(r!.n)!;
+  });
   app.get("/v1/stats", doc("Network", "Network and indexing summary"), () => cached("stats", 15, async () => {
     const s = await status();
     // Windows end at the last indexed block, so figures stay meaningful while catching up.
@@ -102,7 +117,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     const [x] = await q("SELECT coalesce(sum(volume_usd),0) AS v, coalesce(sum(swaps),0) AS s FROM dex_candles WHERE bucket > $1::timestamptz - interval '24 hours'", [s.indexed_time]);
     const [p] = await q("SELECT count(*) AS n, coalesce(sum(tvl_usd),0) AS tvl FROM dex_pools");
     return { status: s, last_24h: { blocks: n(d!.blocks), transactions: n(d!.txs), average_block_seconds: Number(d!.blocks) > 1 ? Number(d!.span) / (Number(d!.blocks) - 1) : null },
-      tokens: n(t!.tokens), qwap: { pools: n(p!.n), tvl_usd: p!.tvl, volume_24h_usd: x!.v, swaps_24h: n(x!.s) } };
+      tokens: n(t!.tokens), qwap: { pools: n(p!.n), tvl_usd: p!.tvl, volume_24h_usd: x!.v, swaps_24h: n(x!.s), traders_24h: await traders() } };
   }));
 
   app.get("/v1/stats/history", doc("Network", "Transactions and blocks per hour or day", {
@@ -156,7 +171,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     JOIN blocks k ON k.number=x.block_number JOIN transactions t ON t.block_number=x.block_number AND t.tx_index=x.tx_index JOIN tokens m ON m.address=x.token`;
   const transferJson = (x: Row) => ({ tx: hex(x.hash), block: Number(x.block_number), log_index: x.log_index, sub_index: x.sub_index, timestamp: iso(x.ts), token: hex(x.token), symbol: x.symbol,
     decimals: x.decimals, standard: x.standard, from: hex(x.from_addr), to: hex(x.to_addr), value: x.value, token_id: x.token_id });
-  const tokenJson = (t: Row) => ({ address: hex(t.address), standard: t.standard, name: t.name, symbol: t.symbol, decimals: t.decimals, total_supply: t.total_supply,
+  const tokenJson = (t: Row) => ({ address: hex(t.address), standard: t.standard, name: t.name, symbol: t.symbol, decimals: t.decimals, label: tokenLabel(hex(t.address)!, t.symbol), total_supply: t.total_supply,
     holders: n(t.holder_count), transfers: n(t.transfer_count), first_block: n(t.first_block) });
 
   /** Price of every token in a QWAP pool, taken from its deepest pool. */
@@ -203,14 +218,33 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   const paged = { ...one, querystring: obj({ limit: LIMIT, before: CURSOR }) };
   app.get("/v1/tokens/:address/transfers", doc("Tokens", "Transfers of one token", paged),
     (r) => transfers((rest) => `(SELECT * FROM token_transfers WHERE token=$1 AND ${rest})`, r));
-  app.get("/v1/addresses/:address/transfers", doc("Tokens", "Token transfers in or out of an address", paged),
+  app.get("/v1/addresses/:address/transfers", doc("Wallets", "Token transfers in or out of an address", paged),
     (r) => transfers((rest) => `((SELECT * FROM token_transfers WHERE from_addr=$1 AND ${rest}) UNION (SELECT * FROM token_transfers WHERE to_addr=$1 AND ${rest}))`, r));
-  app.get("/v1/addresses/:address/tokens", doc("Tokens", "Token balances of an address", one), async (r) => {
+  // Only a handful of bots have more swaps than this; adding theirs all up would take too long.
+  const MOST = 3000;
+  app.get("/v1/addresses/:address", doc("Wallets", "What an address has done on QMS", { ...one, description:
+    `Counts transactions the address sent, and swaps and liquidity changes on QWAP. Volume, pools and trading days cover its latest ${MOST} swaps; \`qwap.complete\` is false when there are more. Days are UTC.` }), async (r) => {
+    const a = P<{ address: string }>(r).address.toLowerCase(), b = buf(a);
+    return cached("addr" + a, 20, async () => {
+      const [[t], [s], [v], [l], kind] = await Promise.all([
+        q(`SELECT coalesce(sum(t.c),0) AS n, count(DISTINCT (k.ts AT TIME ZONE 'UTC')::date) AS days, min(k.ts) AS first, max(k.ts) AS last
+          FROM (SELECT block_number, count(*) AS c FROM transactions WHERE from_addr=$1 GROUP BY 1) t JOIN blocks k ON k.number=t.block_number`, [b]),
+        q("SELECT count(*) AS n FROM dex_swaps WHERE trader=$1", [b]),
+        q("SELECT coalesce(sum(volume_usd),0) AS volume, count(DISTINCT pool) AS pools, count(DISTINCT (ts AT TIME ZONE 'UTC')::date) AS days FROM (SELECT volume_usd, pool, ts FROM dex_swaps WHERE trader=$1 ORDER BY block_number DESC LIMIT $2) x", [b, MOST]),
+        q("SELECT count(*) FILTER (WHERE kind='mint') AS added, count(*) FILTER (WHERE kind='burn') AS removed FROM (SELECT kind FROM dex_liquidity WHERE provider=$1 ORDER BY block_number DESC LIMIT $2) x", [b, MOST]),
+        q("SELECT EXISTS (SELECT 1 FROM dex_pools WHERE address=$1) AS pool, EXISTS (SELECT 1 FROM tokens WHERE address=$1) AS token", [b]),
+      ]);
+      return { address: a, is_pool: kind[0]!.pool as boolean, is_token: kind[0]!.token as boolean, transactions: n(t!.n), active_days: n(t!.days), first_active: iso(t!.first), last_active: iso(t!.last),
+        qwap: { swaps: n(s!.n), volume_usd: v!.volume as number, pools: n(v!.pools), trading_days: n(v!.days), liquidity_added: n(l!.added), liquidity_removed: n(l!.removed), complete: Number(s!.n) <= MOST } };
+    });
+  });
+  app.get("/v1/addresses/:address/tokens", doc("Wallets", "Token balances of an address", one), async (r) => {
     const px = await prices();
     const rows = await q("SELECT b.balance, t.* FROM token_balances b JOIN tokens t ON t.address=b.token WHERE b.token IN (SELECT DISTINCT token FROM ((SELECT token FROM token_transfers WHERE to_addr=$1 ORDER BY block_number DESC LIMIT 5000)) s) AND b.holder=$1 AND b.balance > 0 LIMIT 500", [buf(P<{ address: string }>(r).address)]);
+    const lp = new Map((await poolRows()).map((p) => [p.address, p])); // a pool's own address is also its share token
     return { at_block: (await status()).balances_at, items: rows.map((t) => {
-      const price = px.get(hex(t.address)!)?.price_usd ?? null;
-      return { token: hex(t.address), symbol: t.symbol, name: t.name, standard: t.standard, decimals: t.decimals, balance: t.balance, value_usd: price !== null && t.decimals !== null ? (Number(t.balance) / 10 ** t.decimals) * price : null };
+      const price = px.get(hex(t.address)!)?.price_usd ?? null, p = lp.get(hex(t.address)!);
+      return { token: hex(t.address), pool: p ? `${p.token0.symbol ?? "?"} / ${p.token1.symbol ?? "?"}` : null, symbol: t.symbol, name: t.name, standard: t.standard, decimals: t.decimals, balance: t.balance, value_usd: price !== null && t.decimals !== null ? (Number(t.balance) / 10 ** t.decimals) * price : null };
     }) };
   });
 
@@ -241,7 +275,21 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     if (!p) throw new Problem(404, "not a QWAP pool, or not indexed yet");
     return p;
   };
-  app.get("/v1/qwap/pools/:address", doc("QWAP", "One pool", one), (r) => findPool(P<{ address: string }>(r).address));
+  app.get("/v1/qwap/pools/:address", doc("QWAP", "One pool, with its last 24 hours of trading", { ...one,
+    description: "Buys and sells are of token0. `fee_apr` is what liquidity providers earned from the 0.3% swap fee in 24 hours, as a yearly rate of TVL." }), async (r) => {
+    const p = await findPool(P<{ address: string }>(r).address), t = (await status()).indexed_time;
+    const day = await cached("day" + p.address, 30, async () => {
+      const [[a], [c]] = await Promise.all([
+        q("SELECT count(*) FILTER (WHERE amount0 < 0) AS buys, count(*) FILTER (WHERE amount0 > 0) AS sells, count(DISTINCT trader) AS traders FROM dex_swaps WHERE pool=$1 AND ts > $2::timestamptz - interval '24 hours'", [buf(p.address), t]),
+        q(`SELECT max(high) FILTER (WHERE bucket > $2::timestamptz - interval '24 hours') AS high, min(low) FILTER (WHERE bucket > $2::timestamptz - interval '24 hours') AS low,
+            (SELECT close FROM dex_candles WHERE pool=$1 AND bucket <= $2::timestamptz - interval '1 hour' ORDER BY bucket DESC LIMIT 1) AS h1,
+            (SELECT close FROM dex_candles WHERE pool=$1 AND bucket <= $2::timestamptz - interval '6 hours' ORDER BY bucket DESC LIMIT 1) AS h6
+          FROM dex_candles WHERE pool=$1 AND bucket > $2::timestamptz - interval '24 hours'`, [buf(p.address), t])]);
+      const move = (from: number | null) => (from && p.price ? p.price / from - 1 : null);
+      return { buys: n(a!.buys), sells: n(a!.sells), traders: n(a!.traders), high: c!.high as number | null, low: c!.low as number | null, price_change_1h: move(c!.h1), price_change_6h: move(c!.h6) };
+    });
+    return { ...p, last_24h: day, fee_apr: p.tvl_usd ? (p.volume_24h_usd * 0.003 * 365) / p.tvl_usd : null };
+  });
   app.get("/v1/qwap/pools/:address/candles", doc("QWAP", "Price candles, volume and TVL", { ...one, description: "Prices are token1 per token0. Buckets without trades are omitted.",
     querystring: obj({ interval: { type: "string", enum: ["5m", "1h", "4h", "1d"], default: "1h" }, limit: { type: "integer", minimum: 1, maximum: 1000, default: 168 }, before: { type: "string", format: "date-time" } }),
   }), async (r) => {
@@ -260,7 +308,9 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     const rows = await q(`SELECT s.*, t.hash FROM (SELECT * FROM dex_swaps WHERE (block_number, log_index) < ($1::bigint,$2::int) AND ($4::bytea IS NULL OR pool=$4) AND ($5::bytea IS NULL OR trader=$5)
       ORDER BY block_number DESC, log_index DESC LIMIT $3) s JOIN transactions t ON t.block_number=s.block_number AND t.tx_index=s.tx_index ORDER BY s.block_number DESC, s.log_index DESC`,
       [b, l, limit, pa ? buf(pa) : null, trader ? buf(trader) : null]);
-    return page(rows.map((s) => ({ tx: hex(s.hash), block: Number(s.block_number), log_index: s.log_index, timestamp: iso(s.ts), pool: hex(s.pool), trader: hex(s.trader), recipient: hex(s.recipient),
+    const by = new Map((await poolRows()).map((p) => [p.address, p]));
+    const side = (t?: { address: string | null; symbol: string | null; decimals: number | null }) => (t ? { address: t.address, symbol: t.symbol, decimals: t.decimals } : null);
+    return page(rows.map((s) => ({ tx: hex(s.hash), block: Number(s.block_number), log_index: s.log_index, timestamp: iso(s.ts), pool: hex(s.pool), token0: side(by.get(hex(s.pool)!)?.token0), token1: side(by.get(hex(s.pool)!)?.token1), trader: hex(s.trader), recipient: hex(s.recipient),
       amount0: s.amount0, amount1: s.amount1, price: s.price, volume_usd: s.volume_usd })), limit, (s) => `${s.block}-${s.log_index}`);
   });
   app.get("/v1/qwap/pools/:address/liquidity", doc("QWAP", "Liquidity added to and removed from a pool", paged), async (r) => {
@@ -277,6 +327,29 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
       .map((x) => ({ time: iso(x.b), volume_usd: x.v, swaps: n(x.s) })) }));
   });
   app.get("/v1/qwap/prices", doc("QWAP", "Price of every token with at least 100 USDC of QWAP liquidity"), async () => ({ unit: "testnet USDC", items: [...(await prices())].map(([token, p]) => ({ token, ...p })) }));
+
+  // ---- Search
+  app.get("/v1/search", doc("Network", "Find a wallet, token, pool, transaction or block", { querystring: obj({ q: { type: "string", minLength: 1, maxLength: 80 } }, ["q"]) }), async (r) => {
+    const text = Q<{ q: string }>(r).q.trim(), kind = searchKind(text);
+    const token = (t: Row) => ({ kind: "token", id: hex(t.address), title: t.symbol || t.name || hex(t.address), detail: t.name, label: tokenLabel(hex(t.address)!, t.symbol), holders: n(t.holder_count) });
+    if (kind === "address") {
+      const [[p], [t]] = await Promise.all([q("SELECT 1 FROM dex_pools WHERE address=$1", [buf(text)]), q("SELECT * FROM tokens WHERE address=$1", [buf(text)])]);
+      const id = text.toLowerCase();
+      return { items: p ? [{ kind: "pool", id }] : t ? [token(t)] : [{ kind: "wallet", id }] };
+    }
+    if (kind === "hash") {
+      const [[t], [b]] = await Promise.all([q("SELECT 1 FROM transactions WHERE hash=$1", [buf(text)]), q("SELECT number FROM blocks WHERE hash=$1", [buf(text)])]);
+      return { items: t ? [{ kind: "tx", id: text.toLowerCase() }] : b ? [{ kind: "block", id: String(b.number) }] : [] };
+    }
+    if (kind === "block") {
+      const [b] = await q("SELECT number FROM blocks WHERE number=$1", [text]);
+      if (b) return { items: [{ kind: "block", id: String(b.number) }] };
+    }
+    const rows = text ? await q("SELECT * FROM tokens WHERE symbol ILIKE $1 OR name ILIKE $1 ORDER BY holder_count DESC, address LIMIT 40", ["%" + text.replace(/[\\%_]/g, "\\$&") + "%"]) : [];
+    // LP tokens all share one name; the real USDC should come before any copy of it.
+    const rank = (x: { label: string | null }) => (x.label === "core" ? 0 : 1);
+    return { items: rows.map(token).sort((a, b) => rank(a) - rank(b)).slice(0, 12) };
+  });
 
   // ---- Service
   app.get("/v1/usage", doc("Service", "How many people use Quboard", { description:

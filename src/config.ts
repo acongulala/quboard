@@ -33,3 +33,5 @@ export const qwap = {
   weth: "0x43d7c8434a5290a32c8725224870ad6f85132a31",
   wbtc: "0x5ebfe302200a5b22e182a5c0d10444fe44b2a678",
 };
+/** The five tokens QWAP launched with. Anyone can deploy another "USDC", so these are told apart by address. */
+export const coreTokens = new Map([[qwap.usdc, "USDC"], [qwap.usdt, "USDT"], [qwap.wqms, "WQMS"], [qwap.weth, "WETH"], [qwap.wbtc, "WBTC"]]);

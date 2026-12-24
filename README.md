@@ -1,6 +1,6 @@
 # Quboard
 
-An open indexer, REST API and dashboard for [QMS Network](https://qms.finance) (testnet, chain ID 19480), with a focus on what the block explorer does not offer: **QWAP prices, candles, volume and TVL**.
+An open indexer, REST API and dashboard for [QMS Network](https://qms.finance) (testnet, chain ID 19480), with a focus on what the block explorer does not offer: **QWAP prices, candles, volume and TVL**, and **what any wallet has done** on the network.
 
 The name joins **QUBO**, the class of problems QMS miners solve, and dash**board**. Independent community project, not affiliated with QMS Network. USD figures are in testnet USDC and have no real value.
 

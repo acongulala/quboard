@@ -5,6 +5,7 @@ Quboard is an open indexer, REST API and dashboard for QMS testnet, with QWAP pr
 ## Where it stands
 
 - Blocks, transactions, logs, token transfers and holder balances are indexed from block 0, and reorgs are handled.
+- Wallet pages show what any address has done: transactions, active days, swaps, liquidity and tokens.
 - QWAP pools, swaps, liquidity, prices and TVL are served through a public API with an OpenAPI description.
 - An automated check compares the database with the chain: block hashes, pool reserves, pool count and token balances.
 - The code is open source under MIT. It runs on its own QMS node, with the public RPC as a fallback.
@@ -12,9 +13,9 @@ Quboard is an open indexer, REST API and dashboard for QMS testnet, with QWAP pr
 ## Days 1-30: open, reliable, measured
 
 - Open the dashboard and API at quboard.sbs.
-- Publish a usage page with visitors and API calls, counted without cookies or stored IP addresses.
+- Share the usage page (visitors and API calls, counted without cookies or stored IP addresses) with the community.
 - Publish an uptime history, and alert on stale data.
-- Add wallet pages: balances, transfers and QWAP trades of an address.
+- Improve wallet pages from feedback, and add CSV export of an address's history.
 - Write a short API guide with examples, and collect feedback in the QMS Discord.
 
 **Done when:** 99% uptime over the month, 50 monthly users, and 5 pieces of outside feedback answered or shipped.
@@ -22,7 +23,7 @@ Quboard is an open indexer, REST API and dashboard for QMS testnet, with QWAP pr
 ## Days 31-60: useful to other builders
 
 - Release a small TypeScript client for the API.
-- Add CSV export and live updates for new swaps.
+- Add live updates for new swaps, and price alerts.
 - Add a mining page: blocks per miner, block times and concentration, from data already indexed.
 - Help other QMS projects connect to the API.
 
