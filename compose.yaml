@@ -41,11 +41,22 @@ services:
     <<: *app
     command: node src/api/main.ts
     mem_limit: 512m
-    environment: { <<: *env, API_HOST: 0.0.0.0 }
-    ports: ["127.0.0.1:8080:8080"]          # local only; put a TLS proxy in front to go public
+    environment: { <<: *env, API_HOST: 0.0.0.0, TRUST_PROXY: "true" }
+    ports: ["127.0.0.1:8080:8080"]          # local only; the caddy service is the public door
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/v1/stats"], interval: 30s, timeout: 10s, retries: 3, start_period: 20s }
-volumes: { db: {} }
+  # Opens ports 80 and 443 to the internet, so it only starts when asked: docker compose --profile public up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: [public]
+    restart: unless-stopped
+    logging: *log
+    mem_limit: 256m
+    environment: { SITE_DOMAIN: "${SITE_DOMAIN:-localhost}" }
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    volumes: ["./ops/caddy:/etc/caddy:ro", "caddy:/data"]
+    depends_on: { api: { condition: service_healthy } }
+volumes: { db: {}, caddy: {} }
 networks:
   default: {}
   node: { name: qms-testnet_default, external: true }

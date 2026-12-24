@@ -1,6 +1,6 @@
 # Quboard
 
-Open data for the QMS Network: an indexer, REST API and dashboard for [QMS Network](https://qms.finance) (testnet, chain ID 19480), with a focus on what the block explorer does not offer: **QWAP prices, candles, volume and TVL**.
+An open indexer, REST API and dashboard for [QMS Network](https://qms.finance) (testnet, chain ID 19480), with a focus on what the block explorer does not offer: **QWAP prices, candles, volume and TVL**.
 
 The name joins **QUBO**, the class of problems QMS miners solve, and dash**board**. Independent community project, not affiliated with QMS Network. USD figures are in testnet USDC and have no real value.
 
@@ -18,6 +18,16 @@ docker compose up -d --build
 ```
 
 Dashboard: http://127.0.0.1:8080. API reference: http://127.0.0.1:8080/docs. Both listen on localhost only; from another machine use `ssh -L 8080:127.0.0.1:8080 user@server`.
+
+### Put it online
+
+Point the domain and its `www` at the server (A records), set `SITE_DOMAIN` in `.env`, then:
+
+```sh
+docker compose --profile public up -d
+```
+
+This starts Caddy, which opens ports 80 and 443 and gets the HTTPS certificate by itself. Nothing else is reachable from outside.
 
 ## How it works
 

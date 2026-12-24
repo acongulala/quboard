@@ -1,0 +1,18 @@
+# HTTPS front door. SITE_DOMAIN comes from .env; certificates are issued and renewed automatically.
+{
+	admin off
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=86400"
+		-Server
+	}
+	# Caddy replaces any X-Forwarded-For a visitor sends, so the API can rate-limit by real address.
+	reverse_proxy api:8080
+}
+
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
