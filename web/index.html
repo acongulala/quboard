@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QMS Data: chain and QWAP analytics</title>
+<meta name="description" content="Open data for QMS Testnet: QWAP prices, volume and TVL, tokens, holders and blocks.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='9' width='3' height='6' fill='%23257de0'/><rect x='6' y='5' width='3' height='10' fill='%23257de0'/><rect x='11' y='1' width='3' height='14' fill='%23257de0'/></svg>">
+<link rel="stylesheet" href="/vendor/uplot/uPlot.min.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">QMS Data</a>
+  <nav><a href="#/" data-nav="overview">Overview</a><a href="#/pools" data-nav="pools">Pools</a><a href="#/tokens" data-nav="tokens">Tokens</a><a href="/docs">API</a></nav>
+  <span id="sync" role="status"></span>
+</header>
+<main id="main" tabindex="-1"></main>
+<footer>Independent community project for QMS Testnet. USD figures are in testnet USDC and have no real value.</footer>
+<script src="/vendor/uplot/uPlot.iife.min.js"></script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
