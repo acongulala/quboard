@@ -19,7 +19,7 @@ export const config = {
   healthPort: num("HEALTH_PORT", 9100),
   apiPort: num("API_PORT", 8080),
   apiHost: env("API_HOST", "127.0.0.1"),
-  apiRatePerMinute: num("API_RATE_PER_MINUTE", 240),
+  apiRatePerMinute: num("API_RATE_PER_MINUTE", 600),
   trustProxy: env("TRUST_PROXY", "false") === "true",
 };
 

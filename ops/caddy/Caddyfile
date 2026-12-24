@@ -10,7 +10,11 @@
 		-Server
 	}
 	# Caddy replaces any X-Forwarded-For a visitor sends, so the API can rate-limit by real address.
-	reverse_proxy api:8080
+	reverse_proxy api:8080 {
+		# Hold requests for a moment while the API restarts for an update.
+		lb_try_duration 20s
+		lb_try_interval 250ms
+	}
 }
 
 www.{$SITE_DOMAIN} {

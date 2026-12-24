@@ -21,6 +21,7 @@ const ADDRESS = { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" };
 const HASH = { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" };
 const LIMIT = { type: "integer", minimum: 1, maximum: 100, default: 25 };
 const CURSOR = { type: "string", pattern: "^[0-9]{1,15}(-[0-9]{1,9}){0,2}$", description: "`next` from the previous page" };
+const TEXT = { type: "string", minLength: 1, pattern: "^[^\\u0000]*$" };
 const obj = (properties: Row, required: string[] = []) => ({ type: "object", properties, required });
 const doc = (tag: string, summary: string, more: Row = {}) => ({ schema: { tags: [tag], summary, ...more } });
 
@@ -58,7 +59,8 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   };
 
   await app.register(cors, { origin: true, methods: ["GET"] });
-  await app.register(rateLimit, { max: config.apiRatePerMinute, timeWindow: "1 minute" });
+  // Only data requests count. Phone networks put many people behind one address, and page files are cheap to serve.
+  await app.register(rateLimit, { max: config.apiRatePerMinute, timeWindow: "1 minute", allowList: (req) => !(req.routeOptions.url ?? "/v1/").startsWith("/v1/") });
   await app.register(swagger, { openapi: {
     openapi: "3.1.0",
     info: { title: "Quboard API", version: "0.1.0", description:
@@ -72,9 +74,17 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   await app.register(swaggerUi, docsUi);
 
   app.setErrorHandler((e: Error & { statusCode?: number; validation?: unknown; code?: string }, req, reply) => {
-    const code = e.validation ? 400 : e.code === "57014" ? 503 : e.statusCode ?? 500;
+    // Class 22 is Postgres refusing a value it can't represent, such as a date in year 0.
+    const code = e.validation || /^22...$/.test(e.code ?? "") ? 400 : e.code === "57014" ? 503 : e.statusCode ?? 500;
     if (code >= 500) log.error("request failed", { url: req.url, error: errText(e) });
-    reply.code(code).send({ error: code === 503 ? "query took too long" : code >= 500 ? "internal error" : e.message });
+    reply.code(code).send({ error: code === 503 ? "query took too long" : code >= 500 ? "internal error" : e.validation || !e.code?.startsWith("22") ? e.message : "a value in the request is out of range" });
+  });
+  // People type or share addresses without the "#": take them to the page they meant.
+  app.setNotFoundHandler((req, reply) => {
+    const page = /^\/(pools|tokens|wallet|usage|about|(?:pool|token|wallet)\/0x[0-9a-fA-F]{40})\/?(?:\?.*)?$/.exec(req.url);
+    if (page && req.method === "GET") return reply.redirect("/#/" + page[1]);
+    if (!req.url.startsWith("/v1/") && req.headers.accept?.includes("text/html")) return reply.redirect("/");
+    return reply.code(404).send({ error: "not found; see /docs for the list of endpoints" });
   });
   app.addHook("onSend", async (_req, reply) => {
     reply.header("x-content-type-options", "nosniff").header("referrer-policy", "no-referrer").header("x-frame-options", "DENY");
@@ -144,7 +154,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     return blockJson(b, (await status()).finalized);
   });
   app.get("/v1/txs", doc("Network", "Latest transactions, optionally of one block or address", {
-    querystring: obj({ limit: LIMIT, before: CURSOR, block: { type: "integer", minimum: 0 }, address: ADDRESS }),
+    querystring: obj({ limit: LIMIT, before: CURSOR, block: { type: "integer", minimum: 0, maximum: 1e15 }, address: ADDRESS }),
   }), async (r) => {
     const { limit, before, block, address } = Q<{ limit: number; before?: string; block?: number; address?: string }>(r);
     if (block !== undefined && address) throw new Problem(400, "use either block or address");
@@ -188,7 +198,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   });
 
   app.get("/v1/tokens", doc("Tokens", "Tokens by number of holders", {
-    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, maximum: 10000, default: 0 }, search: { type: "string", minLength: 1, maxLength: 60 }, standard: { type: "string", enum: ["erc20", "erc721", "erc1155"] } }),
+    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, maximum: 10000, default: 0 }, search: { ...TEXT, maxLength: 60 }, standard: { type: "string", enum: ["erc20", "erc721", "erc1155"] } }),
   }), async (r) => {
     const { limit, offset, search, standard } = Q<{ limit: number; offset: number; search?: string; standard?: string }>(r);
     const like = search ? "%" + search.replace(/[\\%_]/g, "\\$&") + "%" : null;
@@ -241,7 +251,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   });
   app.get("/v1/addresses/:address/tokens", doc("Wallets", "Token balances of an address", one), async (r) => {
     const px = await prices();
-    const rows = await q("SELECT b.balance, t.* FROM token_balances b JOIN tokens t ON t.address=b.token WHERE b.token IN (SELECT DISTINCT token FROM ((SELECT token FROM token_transfers WHERE to_addr=$1 ORDER BY block_number DESC LIMIT 5000)) s) AND b.holder=$1 AND b.balance > 0 LIMIT 500", [buf(P<{ address: string }>(r).address)]);
+    const rows = await q("SELECT b.balance, t.* FROM token_balances b JOIN tokens t ON t.address=b.token WHERE b.holder=$1 AND b.balance > 0 ORDER BY t.holder_count DESC, t.address LIMIT 500", [buf(P<{ address: string }>(r).address)]);
     const lp = new Map((await poolRows()).map((p) => [p.address, p])); // a pool's own address is also its share token
     return { at_block: (await status()).balances_at, items: rows.map((t) => {
       const price = px.get(hex(t.address)!)?.price_usd ?? null, p = lp.get(hex(t.address)!);
@@ -266,7 +276,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
     });
   });
   app.get("/v1/qwap/pools", doc("QWAP", "Pools by TVL", { description: "`price` is token1 per token0. `active=true` leaves out empty pools: no liquidity and no swaps in 24 hours.",
-    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, default: 0 }, token: ADDRESS, active: { type: "boolean", default: false } }) }), async (r) => {
+    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, maximum: 1e6, default: 0 }, token: ADDRESS, active: { type: "boolean", default: false } }) }), async (r) => {
     const { limit, offset, token, active } = Q<{ limit: number; offset: number; token?: string; active: boolean }>(r);
     const all = (await poolRows()).filter((p) => (!active || isActivePool(p)) && (!token || [p.token0.address, p.token1.address].includes(token.toLowerCase())));
     return { total: all.length, factory: qwap.factory, router: qwap.router, items: all.slice(offset, offset + limit) };
@@ -330,7 +340,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
   app.get("/v1/qwap/prices", doc("QWAP", "Price of every token with at least 100 USDC of QWAP liquidity"), async () => ({ unit: "testnet USDC", items: [...(await prices())].map(([token, p]) => ({ token, ...p })) }));
 
   // ---- Search
-  app.get("/v1/search", doc("Network", "Find a wallet, token, pool, transaction or block", { querystring: obj({ q: { type: "string", minLength: 1, maxLength: 80 } }, ["q"]) }), async (r) => {
+  app.get("/v1/search", doc("Network", "Find a wallet, token, pool, transaction or block", { querystring: obj({ q: { ...TEXT, maxLength: 80 } }, ["q"]) }), async (r) => {
     const text = Q<{ q: string }>(r).q.trim(), kind = searchKind(text);
     const token = (t: Row) => ({ kind: "token", id: hex(t.address), title: t.symbol || t.name || hex(t.address), detail: t.name, label: tokenLabel(hex(t.address)!, t.symbol), holders: n(t.holder_count) });
     if (kind === "address") {

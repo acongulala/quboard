@@ -73,7 +73,7 @@ while (!stopping) {
     const moved = await step();
     const folded = await core.applyBalances(net.finalized);
     lastOk = Date.now();
-    if (Date.now() - tokensAt > 5000) { tokensAt = Date.now(); await refreshTokens(pool, rpc, net.head).catch((e) => log.warn("token metadata failed", { error: errText(e) })); }
+    if (Date.now() - tokensAt > 5000) { tokensAt = Date.now(); await refreshTokens(pool, rpc, net.head, rpc.endpoints[0]!.head >= net.head && rpc.endpoints.length > 1 ? 100 : 15).catch((e) => log.warn("token metadata failed", { error: errText(e) })); }
     if (Date.now() - mark.t > 30_000) {
       const perSecond = ((core.cursor - mark.n) * 1000) / (Date.now() - mark.t);
       log.info("progress", { cursor: core.cursor, head: net.head, behind: net.head - core.cursor, blocksPerSecond: +perSecond.toFixed(1), balances: core.balancesAt, heads: Object.fromEntries(rpc.endpoints.map((e) => [e.name, e.head])) });

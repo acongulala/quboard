@@ -18,6 +18,8 @@ const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 const tiny = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }), cents = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const whole = new Intl.NumberFormat("en");
 const num = (v) => (v == null ? "–" : Math.abs(v) >= 1e4 ? compact.format(v) : v !== 0 && Math.abs(v) < 1e-8 ? "<0.00000001" : v !== 0 && Math.abs(v) < 0.0001 ? tiny.format(v) : new Intl.NumberFormat("en", { maximumSignificantDigits: 5 }).format(v));
+/** Prices keep their digits up to a million: 47,565 rather than 47.57K. */
+const price = (v) => (v != null && v >= 1e4 && v < 1e6 ? whole.format(Math.round(v)) : num(v));
 const usd = (v) => (v == null ? "–" : "$" + num(v));
 /** For amounts of money; usd() keeps the extra digits a price needs. */
 const money = (v) => (v == null ? "–" : v === 0 ? "$0" : v < 0.01 ? "<$0.01" : v < 1e4 ? "$" + cents.format(v) : "$" + compact.format(v));
@@ -60,7 +62,7 @@ function chart(title, points, key, fmt, kind) {
 }
 function plot(title, points, key, fmt, kind) {
   const data = points.filter((p) => p[key] != null);
-  if (!data.length) return el("p", { class: "empty" }, "No data in this range yet.");
+  if (!data.length) return el("p", { class: "empty" }, "Nothing happened in this period.");
   const holder = el("div", { class: "plot", role: "img", "aria-label": `${title}. Latest: ${fmt(data.at(-1)[key])}` });
   const xs = data.map((p) => Date.parse(p.time) / 1000), ys = data.map((p) => p[key]);
   const big = kind === "cells" || kind === "steps" || kind === "candles", bars = kind === "bars" || kind === "cells";
@@ -160,13 +162,14 @@ function draw() { live.forEach((u) => u.destroy()); document.querySelectorAll(".
 
 const RANGES = { "24h": ["1h", 24], "7d": ["1h", 168], "30d": ["1d", 30] };
 const LAST = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
+const HOURS = { "24h": 24, "7d": 168, "30d": 720 };
 let range = "24h", priceStyle = "steps";
 const filters = () => el("div", { class: "filters", role: "group", "aria-label": "Time range" }, Object.keys(RANGES).map((k) =>
   el("button", { type: "button", "aria-pressed": String(k === range), onclick: () => { range = k; render(); } }, k)));
 
 const poolCols = [
   ["Pool", (p) => el("a", { href: "#/pool/" + p.address }, pair(p))],
-  ["Price", (p) => (p.price == null ? "–" : `${num(p.price)} ${sym(p.token1)}`), true],
+  ["Price", (p) => (p.price == null ? "–" : `${price(p.price)} ${sym(p.token1)}`), true],
   ["24h change", (p) => change(p.price_change_24h), true], ["24h volume", (p) => money(p.volume_24h_usd), true], ["24h swaps", (p) => count(p.swaps_24h), true], ["TVL", (p) => money(p.tvl_usd), true],
 ];
 const poolTable = (rows) => table(poolCols, rows, undefined, "pools");
@@ -187,6 +190,7 @@ const tradeSplit = (p) => {
   return card(`Buys and sells of ${t}, 24h`, all ? [el("div", { class: "split-bar", role: "img", "aria-label": `${share.toFixed(0)}% buys, ${(100 - share).toFixed(0)}% sells` }, el("i", { style: `width:${share}%` })),
     el("div", { class: "split-key" }, el("span", {}, el("b", {}, count(buys)), ` buys, ${share.toFixed(1)}%`), el("span", {}, el("b", {}, count(sells)), ` sells, ${(100 - share).toFixed(1)}%`))] : el("p", { class: "empty" }, "No swaps in the last 24 hours."));
 };
+const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const views = {
   async overview() {
@@ -212,34 +216,36 @@ const views = {
   async pool(a) {
     const [iv, pts] = RANGES[range];
     const [p, c, swaps, liq] = await Promise.all([api("/qwap/pools/" + a), api(`/qwap/pools/${a}/candles?interval=${iv}&limit=${pts}`), api("/qwap/swaps?limit=15&pool=" + a), api(`/qwap/pools/${a}/liquidity?limit=10`)]);
+    // Hours without trades have no candle, so the last 24 candles of a quiet pool can reach back for days.
+    c.items = c.items.filter((x) => Date.parse(x.time) > Date.now() - HOURS[range] * 3600e3);
     const candles = priceStyle === "candles", closes = c.items.flatMap((x) => (candles ? [x.low, x.high] : [x.close])).filter((x) => x != null), lo = Math.min(...closes), hi = Math.max(...closes);
     const title = `Price of 1 ${sym(p.token0)} in ${sym(p.token1)}, ${LAST[range]}`;
     // The big chart has no price axis, so say how far the price really moved.
-    const moved = closes.length ? `${title}: ${num(lo)} to ${num(hi)}${lo > 0 ? ` (${hi / lo - 1 < 0.0001 ? "under 0.01" : ((hi / lo - 1) * 100).toFixed(2)}% apart)` : ""}` : title;
+    const moved = closes.length ? `${title}: ${price(lo)} to ${price(hi)}${lo > 0 ? ` (${hi / lo - 1 < 0.0001 ? "under 0.01" : ((hi / lo - 1) * 100).toFixed(2)}% apart)` : ""}` : title;
     return [hero(pair(p), ["Pool ", ext("address", p.address), " ", copy(p.address), " · ", el("a", { href: "#/token/" + p.token0.address }, sym(p.token0)), " · ", el("a", { href: "#/token/" + p.token1.address }, sym(p.token1))],
-        [figure(`Price of 1 ${sym(p.token0)}`, p.price == null ? "–" : `${num(p.price)} ${sym(p.token1)}`), figure("24h change", pct(p.price_change_24h))],
+        [figure(`Price of 1 ${sym(p.token0)}`, p.price == null ? "–" : `${price(p.price)} ${sym(p.token1)}`), figure("24h change", pct(p.price_change_24h))],
         el("div", { class: "caption" }, moved, el("div", { class: "controls" }, el("div", { class: "filters", role: "group", "aria-label": "Chart type" }, [["steps", "Line"], ["candles", "Candles"]].map(([k, text]) =>
           el("button", { type: "button", "aria-pressed": String(k === priceStyle), onclick: () => { priceStyle = k; render(); } }, text))), filters())), plot(title, c.items, "close", num, priceStyle)),
       stats(tile("TVL", money(p.tvl_usd)), tile("Volume, 24h", money(p.volume_24h_usd)), tile("Traders, 24h", count(p.last_24h.traders)), tile(`${sym(p.token0)} reserve`, amount(p.token0.reserve, p.token0.decimals)), tile(`${sym(p.token1)} reserve`, amount(p.token1.reserve, p.token1.decimals))),
       c.items.length ? asTable("Show price as table", c.items, "close", num) : null,
       el("div", { class: "grid" }, tradeSplit(p),
-        card("Price and fees", facts(["Change, 1h", change(p.last_24h.price_change_1h)], ["Change, 6h", change(p.last_24h.price_change_6h)], ["Highest, 24h", p.last_24h.high == null ? "–" : `${num(p.last_24h.high)} ${sym(p.token1)}`], ["Lowest, 24h", p.last_24h.low == null ? "–" : `${num(p.last_24h.low)} ${sym(p.token1)}`],
+        card("Price and fees", facts(["Change, 1h", change(p.last_24h.price_change_1h)], ["Change, 6h", change(p.last_24h.price_change_6h)], ["Highest, 24h", p.last_24h.high == null ? "–" : `${price(p.last_24h.high)} ${sym(p.token1)}`], ["Lowest, 24h", p.last_24h.low == null ? "–" : `${price(p.last_24h.low)} ${sym(p.token1)}`],
           ["Fee income for providers, yearly rate", p.fee_apr == null ? "–" : (p.fee_apr * 100).toFixed(2) + "%"], ["Pool created", new Date(p.created_at).toLocaleDateString("en", { dateStyle: "medium" })]))),
       el("div", { class: "grid" }, chart("Volume", c.items, "volume_usd", usd, "bars"), chart("TVL", c.items, "tvl_usd", usd, "line")),
       card("Latest swaps", swapTable(swaps.items)),
       card("Liquidity changes", table([["Time", (x) => time(x.timestamp)], ["Action", (x) => (x.kind === "mint" ? "Added" : "Removed")], [sym(p.token0), (x) => amount(x.amount0, p.token0.decimals), true], [sym(p.token1), (x) => amount(x.amount1, p.token1.decimals), true], ["Value", (x) => money(x.value_usd), true], ["Provider", (x) => wallet(x.provider)], ["Transaction", (x) => ext("tx", x.tx)]], liq.items))];
   },
   async tokens(search = "") {
-    const s = decodeURIComponent(search), r = await api("/tokens?limit=100" + (s ? "&search=" + encodeURIComponent(s) : ""));
+    const s = decode(search), r = await api("/tokens?limit=100" + (s ? "&search=" + encodeURIComponent(s) : ""));
     const input = el("input", { type: "search", name: "q", value: s, placeholder: "Name, symbol or address", "aria-label": "Search tokens", maxlength: 60 });
     return [hero("Tokens", "Anyone can create a token with any name. Check the address before you rely on one.", [
       el("form", { class: "filters", role: "search", onsubmit: (e) => { e.preventDefault(); location.hash = "#/tokens/" + encodeURIComponent(input.value.trim()); } }, input, el("button", {}, "Search"))]),
-      card("By holders", table([["Token", (t) => [el("a", { href: "#/token/" + t.address }, t.symbol || t.name || short(t.address)), badge(t)].filter(Boolean)], ["Name", (t) => t.name], ["Address", (t) => ext("token", t.address)], ["Type", (t) => t.standard.toUpperCase().replace("ERC", "ERC-")], ["Holders", (t) => count(t.holders), true], ["Transfers", (t) => count(t.transfers), true], ["Price", (t) => usd(t.price_usd), true]], r.items, "No token matches that search."))];
+      card("By holders", table([["Token", (t) => [el("a", { href: "#/token/" + t.address }, t.symbol || t.name || short(t.address)), badge(t)].filter(Boolean)], ["Name", (t) => t.name], ["Address", (t) => ext("token", t.address)], ["Type", (t) => t.standard.toUpperCase().replace("ERC", "ERC-")], ["Holders", (t) => count(t.holders), true], ["Transfers", (t) => count(t.transfers), true], ["Price", (t) => (t.price_usd == null ? "–" : "$" + price(t.price_usd)), true]], r.items, "No token matches that search."))];
   },
   async token(a) {
     const [t, h, x, pools] = await Promise.all([api("/tokens/" + a), api(`/tokens/${a}/holders?limit=20`), api(`/tokens/${a}/transfers?limit=15`), api("/qwap/pools?active=true&limit=20&token=" + a)]);
     const share = (b) => (t.total_supply && t.total_supply !== "0" ? ((Number(b) / Number(t.total_supply)) * 100).toFixed(2) + "%" : "–"), dec = t.decimals ?? 0;
-    return [hero(t.name || t.symbol || short(t.address), [`${t.symbol ?? ""} · ${t.standard.toUpperCase().replace("ERC", "ERC-")} · `, ext("token", t.address, t.address), " ", copy(t.address), badge(t)].filter(Boolean), [figure("Price", usd(t.price?.price_usd)), figure("Holders", count(t.holders))]),
+    return [hero(t.name || t.symbol || short(t.address), [`${t.symbol ?? ""} · ${t.standard.toUpperCase().replace("ERC", "ERC-")} · `, ext("token", t.address, t.address), " ", copy(t.address), badge(t)].filter(Boolean), [figure("Price", t.price ? "$" + price(t.price.price_usd) : "–"), figure("Holders", count(t.holders))]),
       stats(tile("Transfers", count(t.transfers)), tile("Total supply", amount(t.total_supply, dec))),
       t.label === "lookalike" ? el("p", { class: "notice" }, `This is not the original ${t.symbol}. It uses the same symbol, but it is a different contract that anyone could have made. `, el("a", { href: "#/tokens/" + encodeURIComponent(t.symbol) }, "Compare tokens with this symbol")) : null,
       pools.total ? card("QWAP pools", poolTable(pools.items)) : null,
@@ -268,7 +274,7 @@ views.wallet = async (a) => {
 };
 const goTo = { wallet: (x) => "#/wallet/" + x.id, pool: (x) => "#/pool/" + x.id, token: (x) => "#/token/" + x.id, tx: (x) => `${EXPLORER}/tx/${x.id}`, block: (x) => `${EXPLORER}/block/${x.id}` };
 views.search = async (raw = "") => {
-  const text = decodeURIComponent(raw), { items } = text ? await api("/search?q=" + encodeURIComponent(text.slice(0, 80))) : { items: [] };
+  const text = decode(raw), { items } = text.trim() ? await api("/search?q=" + encodeURIComponent(text.slice(0, 80))) : { items: [] };
   const only = items.length === 1 && items[0].kind !== "token" ? items[0] : null;
   if (only && ["wallet", "pool"].includes(only.kind)) { location.replace(goTo[only.kind](only)); return [hero("Searching", "")]; }
   return [hero("Search", items.length ? `Results for “${text}”` : `Nothing found for “${text}”`),
@@ -307,6 +313,8 @@ async function render(quiet) {
   if (quiet !== true) main.classList.add("loading");
   const old = plots; plots = [];
   let kids;
+  // A cut-off or mistyped link: offer the search page instead of a technical error.
+  if ((name === "pool" || name === "token" || (name === "wallet" && arg)) && !ADDRESS.test(arg ?? "")) { location.replace("#/search/" + (arg ?? "")); return; }
   try { kids = await views[view](arg); } catch (e) { if (quiet === true) { if (id === run) plots = old; return; } kids = [hero("Couldn't load this page", e.message), el("button", { type: "button", onclick: () => render() }, "Try again")]; }
   if (id !== run) { if (!plots.length) plots = old; return; }
   if (quiet === true && busy()) { plots = old; return; }
