@@ -44,8 +44,8 @@ export async function buildApp(pool: pg.Pool) {
   await app.register(rateLimit, { max: config.apiRatePerMinute, timeWindow: "1 minute" });
   await app.register(swagger, { openapi: {
     openapi: "3.1.0",
-    info: { title: "QMS Data API", version: "0.1.0", description:
-      "Open chain and QWAP data for QMS Testnet (chain ID 19480). Independent community project.\n\n" +
+    info: { title: "Quboard API", version: "0.1.0", description:
+      "Open chain and QWAP data for QMS Testnet (chain ID 19480). Independent community project, not affiliated with QMS Network.\n\n" +
       "- Token amounts are raw integer strings; divide by 10^decimals.\n" +
       "- `*_usd` values are in **testnet USDC**, which has no real value.\n" +
       "- Lists are newest first. Pass `next` back as `before` to page.\n" +
