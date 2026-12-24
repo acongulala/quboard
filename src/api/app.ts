@@ -9,6 +9,7 @@ import type pg from "pg";
 import { config, qwap } from "../config.ts";
 import { buf, hex } from "../db.ts";
 import { errText, log } from "../log.ts";
+import { type Usage, usageReport } from "./usage.ts";
 
 const path = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 type Row = Record<string, any>;
@@ -24,7 +25,7 @@ const doc = (tag: string, summary: string, more: Row = {}) => ({ schema: { tags:
 
 class Problem extends Error { statusCode: number; constructor(code: number, m: string) { super(m); this.statusCode = code; } }
 
-export async function buildApp(pool: pg.Pool) {
+export async function buildApp(pool: pg.Pool, usage?: Usage) {
   const app = Fastify({ logger: false, trustProxy: config.trustProxy, routerOptions: { maxParamLength: 100 } });
   const q = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as Row[];
 
@@ -61,6 +62,10 @@ export async function buildApp(pool: pg.Pool) {
   });
   app.addHook("onSend", async (_req, reply) => {
     reply.header("x-content-type-options", "nosniff").header("referrer-policy", "no-referrer").header("x-frame-options", "DENY");
+  });
+
+  app.addHook("onResponse", async (req, reply) => {
+    if (reply.statusCode < 400 && req.url.startsWith("/v1/")) usage?.record(req.ip, req.headers);
   });
 
   const parts = (cursor?: string) => (cursor ? cursor.split("-").map(Number) : []);
@@ -270,6 +275,9 @@ export async function buildApp(pool: pg.Pool) {
   app.get("/v1/qwap/prices", doc("QWAP", "Price of every token with at least 100 USDC of QWAP liquidity"), async () => ({ unit: "testnet USDC", items: [...(await prices())].map(([token, p]) => ({ token, ...p })) }));
 
   // ---- Service
+  app.get("/v1/usage", doc("Service", "How many people use Quboard", { description:
+    "Estimated from HyperLogLog sketches (about 2% error). One user is one IPv4 address or IPv6 /64 that made a successful request; known bots and this server's own checks are left out. No cookies, and no addresses are stored. Days are UTC." }),
+    () => cached("usage", 30, () => usageReport(q)));
   app.get("/health", { ...doc("Service", "Is the data fresh? 503 when the indexer has stopped"), config: { rateLimit: false } }, async (_r, reply) => {
     const s = await status(), age = s.checked_at ? (Date.now() - Date.parse(s.checked_at)) / 1000 : Infinity;
     const ok = age < 180;

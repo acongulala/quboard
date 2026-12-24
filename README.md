@@ -40,10 +40,18 @@ This starts Caddy, which opens ports 80 and 443 and gets the HTTPS certificate b
 
 QWAP contracts were found on-chain (LP pair -> `factory()`; router `factory()` returns the same address): factory `0x2654735749d263ae355565a448d75c7d4184646b`, router `0x59ca63b6c1e0b42377edb27d93aa9c1a211f1cb1`.
 
+### Usage counts
+
+`/v1/usage` and the dashboard's Usage page count visitors without cookies or stored addresses. Each day keeps one HyperLogLog sketch per kind of use, made from salted hashes: enough to count different visitors over 30 days, not to tell who they were. The counts live in the same database, so copy `usage_daily` and `usage_salt` across if a testnet reset means starting a new one.
+
 ### Known limits
 
 - Native QMS moved by contracts is not visible, because the RPC offers no traces.
 - Balances of tokens that change balances without `Transfer` events (rebasing tokens) will be wrong.
+
+## Plan
+
+See [PLAN.md](PLAN.md) for the next 90 days.
 
 ## Adding a module
 

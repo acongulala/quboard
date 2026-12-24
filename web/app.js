@@ -133,6 +133,15 @@ const views = {
   },
 };
 
+views.usage = async () => {
+  const u = await api("/usage"), m = u.last_30d;
+  return [el("h1", {}, "Who uses Quboard"), el("p", { class: "sub" }, u.since ? `Last 30 days. Counting since ${new Date(u.since).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" })}.` : "Counting has just started."),
+    el("div", { class: "tiles" }, tile("Active users, 30d", count(m.active_users)), tile("Dashboard visitors, 30d", count(m.dashboard_visitors)), tile("API clients, 30d", count(m.api_clients)), tile("API requests, 30d", count(m.api_requests))),
+    el("div", { class: "grid" }, chart("Active users per day (UTC)", u.days, "active_users", num, "bars"), chart("API requests per day (UTC)", u.days, "api_requests", num, "bars")),
+    card("How this is counted", el("p", {}, "One user is one network address that loaded data successfully, on the dashboard or through the API. Someone who does both counts once in active users. People sharing a connection count as one, and someone who changes networks can count twice."),
+      el("p", {}, "Known bots and this server's own checks are left out. There are no cookies, and no addresses are stored: only a statistical sketch that gives the number of visitors, within about 2%. The same figures are at ", el("a", { href: "/v1/usage" }, "/v1/usage"), "."))];
+};
+
 let run = 0, shown = "";
 async function render() {
   const id = ++run, [name = "overview", arg] = location.hash.replace(/^#\//, "").split("/").filter(Boolean);
