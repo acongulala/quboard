@@ -5,18 +5,30 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quboard: open data for the QMS Network</title>
 <meta name="description" content="Open data for QMS Testnet: QWAP prices, volume and TVL, tokens, holders and blocks.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='9' width='3' height='6' fill='%23257de0'/><rect x='6' y='5' width='3' height='10' fill='%23257de0'/><rect x='11' y='1' width='3' height='14' fill='%23257de0'/></svg>">
+<meta name="theme-color" content="#1f5eff">
+<meta property="og:title" content="Quboard: open data for QMS Testnet">
+<meta property="og:description" content="QWAP prices, volume and TVL, tokens, holders and blocks.">
+<meta property="og:image" content="https://quboard.sbs/brand/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/vendor/uplot/uPlot.min.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <a class="brand" href="#/">Quboard</a>
+<header class="band"><div class="wrap">
+  <a class="brand" href="#/"><img src="/brand/logo-dark.svg" alt="Quboard" height="34"></a>
   <nav><a href="#/" data-nav="overview">Overview</a><a href="#/pools" data-nav="pools">Pools</a><a href="#/tokens" data-nav="tokens">Tokens</a><a href="/docs">API</a></nav>
   <span id="sync" role="status"></span>
-</header>
-<main id="main" tabindex="-1"></main>
-<footer>Quboard is an independent community project, not affiliated with QMS Network. USD figures are in testnet USDC and have no real value. <a href="#/usage">Usage</a> · <a href="https://github.com/acongulala/quboard">Source</a></footer>
+</div></header>
+<main id="main" tabindex="-1"><div class="band hero"></div></main>
+<footer class="band"><div class="wrap">
+  <img src="/brand/logo-dark.svg" alt="" height="29">
+  <p>Quboard is an independent community project, not affiliated with QMS Network. USD figures are in testnet USDC and have no real value. <a href="#/usage">Usage</a> · <a href="https://github.com/acongulala/quboard">Source</a></p>
+</div></footer>
 <script src="/vendor/uplot/uPlot.iife.min.js"></script>
 <script type="module" src="/app.js"></script>
 </body>
