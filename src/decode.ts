@@ -1,9 +1,12 @@
+import { qwap } from "./config.ts";
 import type { RpcLog } from "./rpc.ts";
 
 export const TOPIC = {
   transfer: "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
   transferSingle: "0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62",
   transferBatch: "0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb",
+  deposit: "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c",
+  withdrawal: "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65",
 };
 export const ZERO = "0x" + "0".repeat(40);
 
@@ -24,6 +27,11 @@ export function decodeTransfers(l: RpcLog): Transfer[] {
       if (t.length === 3 && l.data.length === 66) return [{ standard: "erc20", from: addr(t[1]!), to: addr(t[2]!), value: word(l.data, 0), tokenId: null }];
       if (t.length === 4) return [{ standard: "erc721", from: addr(t[1]!), to: addr(t[2]!), value: 1n, tokenId: BigInt(t[3]!) }];
       return [];
+    }
+    // WQMS follows WETH9: wrapping and unwrapping change balances without a Transfer event.
+    if (l.address === qwap.wqms && t.length === 2) {
+      if (t[0] === TOPIC.deposit) return [{ standard: "erc20", from: ZERO, to: addr(t[1]!), value: word(l.data, 0), tokenId: null }];
+      if (t[0] === TOPIC.withdrawal) return [{ standard: "erc20", from: addr(t[1]!), to: ZERO, value: word(l.data, 0), tokenId: null }];
     }
     if (t.length !== 4) return [];
     const from = addr(t[2]!), to = addr(t[3]!);

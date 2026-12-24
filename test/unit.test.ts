@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { qwap } from "../src/config.ts";
-import { decodeString, decodeTransfers, TOPIC } from "../src/decode.ts";
+import { decodeString, decodeTransfers, TOPIC, ZERO } from "../src/decode.ts";
 import { Pricing, type Pool } from "../src/modules/qwap.ts";
 import { joinBlock } from "../src/rpc.ts";
 
@@ -15,6 +15,12 @@ test("erc20, erc721 and erc1155 transfers", () => {
   assert.equal(mk([TOPIC.transfer, topic("a"), topic("b"), "0x" + w(9)], "0x")[0]!.tokenId, 9n);
   const batch = mk([TOPIC.transferBatch, topic("c"), topic("a"), topic("b")], "0x" + [64, 160, 2, 7, 8, 2, 70, 80].map(w).join(""));
   assert.deepEqual(batch.map((t) => [t.tokenId, t.value]), [[7n, 70n], [8n, 80n]]);
+});
+test("wrapping QMS mints and burns WQMS, but only on the real WQMS contract", () => {
+  const log = (address: string, t: string) => decodeTransfers({ address, topics: [t, topic("a")], data: "0x" + w(5), logIndex: "0x0", transactionIndex: "0x0" });
+  assert.deepEqual(log(qwap.wqms, TOPIC.deposit).map((x) => [x.from, x.to, x.value]), [[ZERO, a("a"), 5n]]);
+  assert.deepEqual(log(qwap.wqms, TOPIC.withdrawal).map((x) => [x.from, x.to, x.value]), [[a("a"), ZERO, 5n]]);
+  assert.deepEqual(log(a("9"), TOPIC.deposit), []);
 });
 test("malformed events are ignored", () => {
   assert.deepEqual(mk([TOPIC.transfer, topic("a"), topic("b")], "0x"), []);
