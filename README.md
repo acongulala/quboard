@@ -62,3 +62,7 @@ Implement `Module` in `src/modules/types.ts`, add a migration, register it in `s
 | Disk alarm on Telegram | `ops/telegram-setup.sh` (settings go to `/etc/qms-alert.env`, never in git) |
 
 If disk gets tight, the oldest raw logs can be dropped one partition (50,000 blocks) at a time, e.g. `DROP TABLE logs_p0`. Only per-transaction logs and future module backfills lose data; everything already derived stays.
+
+## License
+
+[MIT](LICENSE)
