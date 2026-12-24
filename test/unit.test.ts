@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isActivePool } from "../src/api/app.ts";
 import { qwap } from "../src/config.ts";
 import { decodeString, decodeTransfers, TOPIC, ZERO } from "../src/decode.ts";
 import { Pricing, type Pool } from "../src/modules/qwap.ts";
@@ -48,4 +49,14 @@ test("receipts from another block are rejected", () => {
   const block = { number: "0x1", hash: "0xaa", parentHash: "0x", timestamp: "0x1", miner: "0x", gasUsed: "0x0", gasLimit: "0x0", transactions: [{ hash: "0x01" }] } as never;
   assert.throws(() => joinBlock(1, block, [{ blockHash: "0xbb", transactionHash: "0x01" }] as never), /another block/);
   assert.throws(() => joinBlock(1, null, null), /not available/);
+});
+
+test("a pool is active while it holds liquidity or trades", () => {
+  const p = (tvl_usd: number | null, swaps_24h: number, r0: string, r1: string) => isActivePool({ tvl_usd, swaps_24h, token0: { reserve: r0 }, token1: { reserve: r1 } });
+  assert.equal(p(0, 0, "0", "0"), false);
+  assert.equal(p(null, 0, "0", "0"), false);
+  assert.equal(p(1e-12, 0, "1000", "1"), false, "only the dust every emptied pool keeps");
+  assert.equal(p(25, 0, "9", "9"), true, "liquidity arrived");
+  assert.equal(p(0, 1, "0", "0"), true, "traded today");
+  assert.equal(p(null, 0, "5", "5"), true, "liquidity of unknown value");
 });

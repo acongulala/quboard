@@ -163,22 +163,22 @@ const views = {
   async overview() {
     // Whole-network history: a bar a day reads better than 168 hourly ones.
     const [iv, pts] = range === "7d" ? ["1d", 7] : RANGES[range], per = iv === "1h" ? "per hour" : "per day";
-    const [s, qh, nh, pools, swaps, blocks] = await Promise.all([api("/stats"), api(`/qwap/history?interval=${iv}&points=${pts}`), api(`/stats/history?interval=${iv}&points=${pts}`), api("/qwap/pools?limit=100"), api("/qwap/swaps?limit=10"), api("/blocks?limit=6")]);
+    const [s, qh, nh, pools, swaps, blocks] = await Promise.all([api("/stats"), api(`/qwap/history?interval=${iv}&points=${pts}`), api(`/stats/history?interval=${iv}&points=${pts}`), api("/qwap/pools?active=true&limit=100"), api("/qwap/swaps?limit=10"), api("/blocks?limit=6")]);
     const volume = qh.items.reduce((n, x) => n + Number(x.volume_usd ?? 0), 0), title = `QWAP volume ${per}, ${LAST[range]}`;
     return [hero("QMS Testnet at a glance", "QWAP trading, tokens and network activity, indexed from the chain.", [figure(`QWAP volume, ${range}`, usd(volume)), figure("QWAP TVL", usd(s.qwap.tvl_usd))],
         el("div", { class: "caption" }, title, filters()), plot(title, qh.items, "volume_usd", usd, "cells")),
-      stats(tile("Transactions, 24h", count(s.last_24h.transactions)), tile("QWAP swaps, 24h", count(s.qwap.swaps_24h)), tile("Block time, 24h", s.last_24h.average_block_seconds ? s.last_24h.average_block_seconds.toFixed(1) + " s" : "–"), tile("Tokens", count(s.tokens)), tile("QWAP pools", count(s.qwap.pools))),
+      stats(tile("Transactions, 24h", count(s.last_24h.transactions)), tile("QWAP swaps, 24h", count(s.qwap.swaps_24h)), tile("Block time, 24h", s.last_24h.average_block_seconds ? s.last_24h.average_block_seconds.toFixed(1) + " s" : "–"), tile("Tokens", count(s.tokens)), tile("Active QWAP pools", count(pools.total))),
       qh.items.length ? asTable("Show volume as table", qh.items, "volume_usd", usd) : null,
       el("div", { class: "split" },
-        el("section", { class: "card" }, el("div", { class: "head" }, el("h2", {}, "Top pools"), el("a", { href: "#/pools" }, `See all ${count(pools.total)} pools`)), poolTable(pools.items.slice(0, 6))),
+        el("section", { class: "card" }, el("div", { class: "head" }, el("h2", {}, "Top pools"), el("a", { href: "#/pools" }, `See all ${count(pools.total)} active pools`)), poolTable(pools.items.slice(0, 6))),
         card("Latest blocks", blocks.items.length ? el("ul", { class: "list" }, blocks.items.map(blockRow)) : el("p", { class: "empty" }, "No blocks yet."))),
       card("Latest swaps", swapTable(swaps.items, pools.items)),
       chart(`Transactions ${per}`, nh.items, "transactions", num, "bars")];
   },
   async pools() {
-    const first = await api("/qwap/pools?limit=100");
-    const rest = await Promise.all(Array.from({ length: Math.ceil(first.total / 100) - 1 }, (_, i) => api(`/qwap/pools?limit=100&offset=${(i + 1) * 100}`)));
-    return [hero("QWAP pools", [`${count(first.total)} pools from factory `, ext("address", first.factory)]), card("By TVL", poolTable([first, ...rest].flatMap((r) => r.items)))];
+    const [first, s] = await Promise.all([api("/qwap/pools?active=true&limit=100"), api("/stats")]), hidden = s.qwap.pools - first.total;
+    const rest = await Promise.all(Array.from({ length: Math.ceil(first.total / 100) - 1 }, (_, i) => api(`/qwap/pools?active=true&limit=100&offset=${(i + 1) * 100}`)));
+    return [hero("QWAP pools", [`${count(first.total)} pools with liquidity or trades. ${count(hidden)} empty ones are hidden until liquidity arrives. Factory `, ext("address", first.factory)]), card("By TVL", poolTable([first, ...rest].flatMap((r) => r.items)))];
   },
   async pool(a) {
     const [iv, pts] = RANGES[range];
@@ -204,7 +204,7 @@ const views = {
       card("By holders", table([["Token", (t) => el("a", { href: "#/token/" + t.address }, t.symbol || t.name || short(t.address))], ["Name", (t) => t.name], ["Address", (t) => ext("token", t.address)], ["Type", (t) => t.standard.toUpperCase().replace("ERC", "ERC-")], ["Holders", (t) => count(t.holders), true], ["Transfers", (t) => count(t.transfers), true], ["Price", (t) => usd(t.price_usd), true]], r.items, "No token matches that search."))];
   },
   async token(a) {
-    const [t, h, x, pools] = await Promise.all([api("/tokens/" + a), api(`/tokens/${a}/holders?limit=20`), api(`/tokens/${a}/transfers?limit=15`), api("/qwap/pools?limit=20&token=" + a)]);
+    const [t, h, x, pools] = await Promise.all([api("/tokens/" + a), api(`/tokens/${a}/holders?limit=20`), api(`/tokens/${a}/transfers?limit=15`), api("/qwap/pools?active=true&limit=20&token=" + a)]);
     const share = (b) => (t.total_supply && t.total_supply !== "0" ? ((Number(b) / Number(t.total_supply)) * 100).toFixed(2) + "%" : "–"), dec = t.decimals ?? 0;
     return [hero(t.name || t.symbol || short(t.address), [`${t.symbol ?? ""} · ${t.standard.toUpperCase().replace("ERC", "ERC-")} · `, ext("token", t.address, t.address)], [figure("Price", usd(t.price?.price_usd)), figure("Holders", count(t.holders))]),
       stats(tile("Transfers", count(t.transfers)), tile("Total supply", amount(t.total_supply, dec))),
