@@ -9,6 +9,7 @@ import type pg from "pg";
 import { config, coreTokens, qwap } from "../config.ts";
 import { buf, hex } from "../db.ts";
 import { errText, log } from "../log.ts";
+import { docsUi } from "./docs-theme.ts";
 import { type Usage, usageReport } from "./usage.ts";
 
 const path = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -68,7 +69,7 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
       "- Holder counts and balances cover finalized blocks only." },
     tags: ["Network", "Tokens", "Wallets", "QWAP", "Service"].map((name) => ({ name })),
   } });
-  await app.register(swaggerUi, { routePrefix: "/docs" });
+  await app.register(swaggerUi, docsUi);
 
   app.setErrorHandler((e: Error & { statusCode?: number; validation?: unknown; code?: string }, req, reply) => {
     const code = e.validation ? 400 : e.code === "57014" ? 503 : e.statusCode ?? 500;
