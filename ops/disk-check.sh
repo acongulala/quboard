@@ -1,5 +1,5 @@
 #!/bin/bash
-# Hourly: record disk use, estimate days left, warn at login, in the journal and on Telegram.
+# Twice a day (01:00 and 13:00 WIB): record disk use, estimate days left, warn at login, in the journal and on Telegram.
 set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 STATE=${QMS_DISK_STATE:-/var/lib/qms-disk}; mkdir -p "$STATE"; touch "$STATE/history"
@@ -9,7 +9,7 @@ now=$(date +%s)
 # Backfilling grows the disk far faster than normal running, so it must not feed the estimate.
 behind=$(curl -s -m 10 http://127.0.0.1:8080/health | jq -r '.behind // 0' 2>/dev/null || true)
 if [ "${behind:-0}" -gt 1000 ] 2>/dev/null; then : > "$STATE/history"; else echo "$now $used" >> "$STATE/history"; fi
-tail -n 336 "$STATE/history" > "$STATE/h.tmp" && mv "$STATE/h.tmp" "$STATE/history"      # two weeks
+tail -n 336 "$STATE/history" > "$STATE/h.tmp" && mv "$STATE/h.tmp" "$STATE/history"      # keep it small
 t0=$now; u0=$used
 read -r t0 u0 < <(awk -v s=$((now-3*86400)) '$1>=s{print;exit}' "$STATE/history") || { t0=$now; u0=$used; }
 days=""; if (( now - t0 >= 21600 && used > u0 )); then days=$(( avail * (now - t0) / (used - u0) / 86400 )); fi
@@ -20,7 +20,7 @@ case $level in ok) prio=info;; warning) prio=warning;; *) prio=err;; esac
 logger -t qms-disk -p user.$prio "$msg"
 if [ $level = ok ]; then rm -f "$STATE/warning"; else printf '\n*** QMS DISK %s: %s ***\n    Add storage, or drop old raw logs (see %s/README.md).\n\n' "${level^^}" "$msg" "$(dirname "$D")" > "$STATE/warning"; fi
 
-# Telegram: when the level changes, then once a day while the problem lasts. A failed send is retried next hour.
+# Telegram: when the level changes, then once a day while the problem lasts. A failed send is retried at the next check.
 last=ok; at=0; if [ -f "$STATE/notified" ]; then read -r last at < "$STATE/notified"; fi
 if [ $level != "$last" ] || { [ $level != ok ] && (( now - at >= 86000 )); }; then
   case $level in

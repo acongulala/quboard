@@ -10,10 +10,10 @@ ExecStart=/bin/bash $D/disk-check.sh
 U
 cat > /etc/systemd/system/qms-disk.timer <<U
 [Unit]
-Description=Hourly QMS disk usage check
+Description=Twice-daily QMS disk usage check
 [Timer]
 OnBootSec=5min
-OnCalendar=hourly
+OnCalendar=*-*-* 01,13:00:00 Asia/Jakarta
 Persistent=true
 [Install]
 WantedBy=timers.target
