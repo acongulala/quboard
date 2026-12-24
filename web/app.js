@@ -18,8 +18,9 @@ const whole = new Intl.NumberFormat("en");
 const num = (v) => (v == null ? "–" : Math.abs(v) >= 1e4 ? compact.format(v) : v !== 0 && Math.abs(v) < 0.0001 ? v.toExponential(2) : new Intl.NumberFormat("en", { maximumSignificantDigits: 5 }).format(v));
 const usd = (v) => (v == null ? "–" : "$" + num(v));
 const count = (v) => (v == null ? "–" : whole.format(v));
-const pct = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v * 100).toFixed(2) + "%");
-const change = (v) => el("span", { class: v > 0 ? "up" : v < 0 ? "down" : "" }, pct(v));
+const sign = (v) => (Math.abs(v) < 0.00005 ? 0 : Math.sign(v)); // shows as 0.00%, so it is neither up nor down
+const pct = (v) => (v == null ? "–" : ["−", "", "+"][sign(v) + 1] + Math.abs(v * 100).toFixed(2) + "%");
+const change = (v) => el("span", { class: ["down", "", "up"][sign(v) + 1] }, pct(v));
 const amount = (raw, dec) => (raw == null || dec == null ? "–" : num(Number(raw) / 10 ** dec));
 const short = (a) => a.slice(0, 6) + "…" + a.slice(-4);
 const ago = (t) => { const s = Math.max(0, (Date.now() - Date.parse(t)) / 1000); return s < 60 ? Math.floor(s) + "s ago" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago"; };
@@ -182,10 +183,13 @@ const views = {
   async pool(a) {
     const [iv, pts] = RANGES[range];
     const [p, c, swaps, liq] = await Promise.all([api("/qwap/pools/" + a), api(`/qwap/pools/${a}/candles?interval=${iv}&limit=${pts}`), api("/qwap/swaps?limit=15&pool=" + a), api(`/qwap/pools/${a}/liquidity?limit=10`)]);
+    const closes = c.items.map((x) => x.close).filter((x) => x != null), lo = Math.min(...closes), hi = Math.max(...closes);
     const title = `Price of 1 ${sym(p.token0)} in ${sym(p.token1)}, ${LAST[range]}`;
+    // The big chart has no price axis, so say how far the price really moved.
+    const moved = closes.length ? `${title}: ${num(lo)} to ${num(hi)}${lo > 0 ? ` (${hi / lo - 1 < 0.0001 ? "under 0.01" : ((hi / lo - 1) * 100).toFixed(2)}% apart)` : ""}` : title;
     return [hero(pair(p), ["Pool ", ext("address", p.address), " · ", el("a", { href: "#/token/" + p.token0.address }, sym(p.token0)), " · ", el("a", { href: "#/token/" + p.token1.address }, sym(p.token1))],
         [figure(`Price of 1 ${sym(p.token0)}`, p.price == null ? "–" : `${num(p.price)} ${sym(p.token1)}`), figure("24h change", pct(p.price_change_24h))],
-        el("div", { class: "caption" }, title, filters()), plot(title, c.items, "close", num, "steps")),
+        el("div", { class: "caption" }, moved, filters()), plot(title, c.items, "close", num, "steps")),
       stats(tile("TVL", usd(p.tvl_usd)), tile("Volume, 24h", usd(p.volume_24h_usd)), tile("Swaps, 24h", count(p.swaps_24h)), tile(`${sym(p.token0)} reserve`, amount(p.token0.reserve, p.token0.decimals)), tile(`${sym(p.token1)} reserve`, amount(p.token1.reserve, p.token1.decimals))),
       c.items.length ? asTable("Show price as table", c.items, "close", num) : null,
       el("div", { class: "grid" }, chart("Volume", c.items, "volume_usd", usd, "bars"), chart("TVL", c.items, "tvl_usd", usd, "line")),
