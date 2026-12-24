@@ -1,0 +1,43 @@
+name: qms-data
+x-log: &log
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+x-app: &app
+  build: .
+  image: qms-data:local
+  restart: unless-stopped
+  logging: *log
+  environment: &env
+    DATABASE_URL: postgres://qms:${POSTGRES_PASSWORD:?set it in .env}@db:5432/qms
+    RPC_URLS: ${RPC_URLS:-public|https://rpc.testnet.qms.finance|20|4}
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *log
+    shm_size: 512m
+    mem_limit: 4g
+    environment: { POSTGRES_USER: qms, POSTGRES_DB: qms, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set it in .env}" }
+    command: >-
+      postgres -c shared_buffers=1536MB -c effective_cache_size=4GB -c work_mem=32MB
+      -c maintenance_work_mem=256MB -c max_wal_size=4GB -c checkpoint_timeout=15min
+      -c wal_compression=on -c random_page_cost=1.1 -c autovacuum_vacuum_insert_scale_factor=0.05
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U qms -d qms"], interval: 5s, timeout: 3s, retries: 20 }
+  migrate:
+    <<: *app
+    restart: "no"
+    command: node src/migrate.ts
+    depends_on: { db: { condition: service_healthy } }
+  indexer:
+    <<: *app
+    command: node src/indexer/main.ts
+    mem_limit: 1g
+    stop_grace_period: 40s
+    networks: [default, node]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9100/"], interval: 30s, timeout: 5s, retries: 3, start_period: 60s }
+volumes: { db: {} }
+networks:
+  default: {}
+  node: { name: qms-testnet_default, external: true }

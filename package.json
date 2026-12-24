@@ -1,0 +1,30 @@
+{
+  "name": "qms-data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Open indexer, API and dashboard for QMS Network",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "migrate": "node src/migrate.ts",
+    "indexer": "node src/indexer/main.ts",
+    "api": "node src/api/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.9.0"
+  }
+}
