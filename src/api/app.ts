@@ -25,6 +25,10 @@ const doc = (tag: string, summary: string, more: Row = {}) => ({ schema: { tags:
 
 class Problem extends Error { statusCode: number; constructor(code: number, m: string) { super(m); this.statusCode = code; } }
 
+/** Has liquidity worth at least a cent (or of unknown value), or traded in the last 24 hours. */
+export const isActivePool = (p: { tvl_usd: number | null; swaps_24h: number; token0: { reserve: string }; token1: { reserve: string } }) =>
+  p.swaps_24h > 0 || (p.tvl_usd === null ? Number(p.token0.reserve) > 0 && Number(p.token1.reserve) > 0 : p.tvl_usd >= 0.01);
+
 export async function buildApp(pool: pg.Pool, usage?: Usage) {
   const app = Fastify({ logger: false, trustProxy: config.trustProxy, routerOptions: { maxParamLength: 100 } });
   const q = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as Row[];
@@ -226,10 +230,10 @@ export async function buildApp(pool: pg.Pool, usage?: Usage) {
         created_block: Number(p.created_block), created_at: iso(p.created_at) };
     });
   });
-  app.get("/v1/qwap/pools", doc("QWAP", "Pools by TVL", { description: "`price` is token1 per token0.",
-    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, default: 0 }, token: ADDRESS }) }), async (r) => {
-    const { limit, offset, token } = Q<{ limit: number; offset: number; token?: string }>(r);
-    const all = (await poolRows()).filter((p) => !token || [p.token0.address, p.token1.address].includes(token.toLowerCase()));
+  app.get("/v1/qwap/pools", doc("QWAP", "Pools by TVL", { description: "`price` is token1 per token0. `active=true` leaves out empty pools: no liquidity and no swaps in 24 hours.",
+    querystring: obj({ limit: LIMIT, offset: { type: "integer", minimum: 0, default: 0 }, token: ADDRESS, active: { type: "boolean", default: false } }) }), async (r) => {
+    const { limit, offset, token, active } = Q<{ limit: number; offset: number; token?: string; active: boolean }>(r);
+    const all = (await poolRows()).filter((p) => (!active || isActivePool(p)) && (!token || [p.token0.address, p.token1.address].includes(token.toLowerCase())));
     return { total: all.length, factory: qwap.factory, router: qwap.router, items: all.slice(offset, offset + limit) };
   });
   const findPool = async (a: string) => {

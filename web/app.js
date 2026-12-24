@@ -90,19 +90,19 @@ const swapTable = (items, pools) => {
 const views = {
   async overview() {
     const [iv, pts] = RANGES[range];
-    const [s, qh, nh, pools, swaps, blocks] = await Promise.all([api("/stats"), api(`/qwap/history?interval=${iv}&points=${pts}`), api(`/stats/history?interval=${iv}&points=${pts}`), api("/qwap/pools?limit=100"), api("/qwap/swaps?limit=10"), api("/blocks?limit=8")]);
+    const [s, qh, nh, pools, swaps, blocks] = await Promise.all([api("/stats"), api(`/qwap/history?interval=${iv}&points=${pts}`), api(`/stats/history?interval=${iv}&points=${pts}`), api("/qwap/pools?active=true&limit=100"), api("/qwap/swaps?limit=10"), api("/blocks?limit=8")]);
     return [el("h1", {}, "QMS Testnet at a glance"), el("p", { class: "sub" }, "QWAP trading, tokens and network activity, indexed from the chain."),
       el("div", { class: "tiles" }, tile("QWAP TVL", usd(s.qwap.tvl_usd)), tile("QWAP volume, 24h", usd(s.qwap.volume_24h_usd)), tile("QWAP swaps, 24h", count(s.qwap.swaps_24h)), tile("Transactions, 24h", count(s.last_24h.transactions)),
         tile("Block time, 24h", s.last_24h.average_block_seconds ? s.last_24h.average_block_seconds.toFixed(1) + " s" : "–"), tile("Tokens", count(s.tokens))),
       filters(), el("div", { class: "grid" }, chart("QWAP volume", qh.items, "volume_usd", usd, "bars"), chart("Transactions", nh.items, "transactions", num, "bars")),
-      card("Top pools", table(poolCols, pools.items.slice(0, 6)), el("p", {}, el("a", { href: "#/pools" }, `See all ${count(pools.total)} pools`))),
+      card("Top pools", table(poolCols, pools.items.slice(0, 6)), el("p", {}, el("a", { href: "#/pools" }, `See all ${count(pools.total)} active pools`))),
       card("Latest swaps", swapTable(swaps.items, pools.items)),
       card("Latest blocks", table([["Block", (b) => ext("block", b.number, count(b.number))], ["Time", (b) => time(b.timestamp)], ["Status", (b) => (b.finalized ? "Finalized" : "Unfinalized")], ["Transactions", (b) => count(b.tx_count), true], ["Gas used", (b) => ((b.gas_used / b.gas_limit) * 100).toFixed(1) + "%", true]], blocks.items))];
   },
   async pools() {
-    const first = await api("/qwap/pools?limit=100");
-    const rest = await Promise.all(Array.from({ length: Math.ceil(first.total / 100) - 1 }, (_, i) => api(`/qwap/pools?limit=100&offset=${(i + 1) * 100}`)));
-    return [el("h1", {}, "QWAP pools"), el("p", { class: "sub" }, `${count(first.total)} pools from factory `, ext("address", first.factory)), card("By TVL", table(poolCols, [first, ...rest].flatMap((r) => r.items)))];
+    const [first, s] = await Promise.all([api("/qwap/pools?active=true&limit=100"), api("/stats")]), hidden = s.qwap.pools - first.total;
+    const rest = await Promise.all(Array.from({ length: Math.ceil(first.total / 100) - 1 }, (_, i) => api(`/qwap/pools?active=true&limit=100&offset=${(i + 1) * 100}`)));
+    return [el("h1", {}, "QWAP pools"), el("p", { class: "sub" }, `${count(first.total)} pools with liquidity or trades. ${count(hidden)} empty ones are hidden until liquidity arrives. Factory `, ext("address", first.factory)), card("By TVL", table(poolCols, [first, ...rest].flatMap((r) => r.items)))];
   },
   async pool(a) {
     const [iv, pts] = RANGES[range];
@@ -123,7 +123,7 @@ const views = {
       card("By holders", table([["Token", (t) => el("a", { href: "#/token/" + t.address }, t.symbol || t.name || short(t.address))], ["Name", (t) => t.name], ["Address", (t) => ext("token", t.address)], ["Type", (t) => t.standard.toUpperCase().replace("ERC", "ERC-")], ["Holders", (t) => count(t.holders), true], ["Transfers", (t) => count(t.transfers), true], ["Price", (t) => usd(t.price_usd), true]], r.items, "No token matches that search."))];
   },
   async token(a) {
-    const [t, h, x, pools] = await Promise.all([api("/tokens/" + a), api(`/tokens/${a}/holders?limit=20`), api(`/tokens/${a}/transfers?limit=15`), api("/qwap/pools?limit=20&token=" + a)]);
+    const [t, h, x, pools] = await Promise.all([api("/tokens/" + a), api(`/tokens/${a}/holders?limit=20`), api(`/tokens/${a}/transfers?limit=15`), api("/qwap/pools?active=true&limit=20&token=" + a)]);
     const share = (b) => (t.total_supply && t.total_supply !== "0" ? ((Number(b) / Number(t.total_supply)) * 100).toFixed(2) + "%" : "–"), dec = t.decimals ?? 0;
     return [el("h1", {}, t.name || t.symbol || short(t.address)), el("p", { class: "sub" }, `${t.symbol ?? ""} · ${t.standard.toUpperCase().replace("ERC", "ERC-")} · `, ext("token", t.address, t.address)),
       el("div", { class: "tiles" }, tile("Price", usd(t.price?.price_usd)), tile("Holders", count(t.holders)), tile("Transfers", count(t.transfers)), tile("Total supply", amount(t.total_supply, dec))),
