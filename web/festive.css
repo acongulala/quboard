@@ -1,0 +1,32 @@
+/* Christmas and New Year decorations. Nothing here applies unless festive.js puts "festive" on <html>. */
+.christmas { --greeting:"Merry Christmas and a Happy New Year 2027"; --board:url(/festive/board-christmas.svg); --loop:1240px; --steps:15.5s steps(248); --hat:url(/festive/hat-christmas.svg); --lights-a:url(/festive/lights-christmas-a.svg); --lights-b:url(/festive/lights-christmas-b.svg); --falling:url(/festive/snow.svg); --ground:url(/festive/footer-christmas.svg); }
+.newyear { --greeting:"Happy New Year 2027"; --board:url(/festive/board-newyear.svg); --loop:820px; --steps:10.25s steps(164); --hat:url(/festive/hat-newyear.svg); --lights-a:url(/festive/lights-newyear-a.svg); --lights-b:url(/festive/lights-newyear-b.svg); --falling:url(/festive/confetti.svg); --ground:url(/festive/footer-newyear.svg); }
+
+/* LED billboard across the top: the greeting runs to the left, two rows of bulbs chase each other. Everything moves one 5px cell at a time. */
+.festive body::before { content:""; content:"" / var(--greeting); flex:none; height:64px; background:url(/festive/board-bulbs.svg) 0 0 repeat-x, url(/festive/board-bulbs.svg) 0 60px repeat-x, var(--board) 20px 10px repeat-x, url(/festive/board-dots.svg) #0d1526; animation:festive-board var(--steps) infinite; }
+
+/* Hat on the logo */
+.festive .brand { position:relative; }
+.festive .brand::before { content:""; position:absolute; left:0; top:-18px; width:28px; height:20px; background:var(--hat) no-repeat; }
+
+/* String of lights under the header: two sets of bulbs that take turns */
+.festive header { position:relative; z-index:2; }
+.festive header::before, .festive header::after { content:""; position:absolute; inset:100% 0 auto; height:26px; background:var(--lights-a) 50% 0 repeat-x; pointer-events:none; }
+.festive header::after { background-image:var(--lights-b); animation:festive-glow 3s ease-in-out infinite; }
+
+/* Snow or confetti in the blue band, behind the text and the chart */
+.festive .hero { overflow:hidden; } .festive .hero > .wrap { position:relative; z-index:1; }
+.festive .hero::before { content:""; position:absolute; inset:-360px 0 0; background:var(--falling); pointer-events:none; animation:festive-fall 24s linear infinite; }
+.festive .hero .lead { padding-top:44px; }
+
+/* Trees or the new year, standing on the footer */
+.festive .body { padding-bottom:136px; }
+.festive footer { position:relative; }
+.festive footer::before { content:""; position:absolute; right:max(20px, calc(50% - 600px)); bottom:100%; width:336px; height:104px; background:var(--ground) no-repeat; pointer-events:none; }
+
+@keyframes festive-board { to { background-position:var(--loop) 0, calc(-1 * var(--loop)) 60px, calc(20px - var(--loop)) 10px, 0 0; } }
+@keyframes festive-glow { 50% { opacity:.25; } }
+@keyframes festive-fall { to { transform:translateY(360px); } }
+@media (max-width:600px) { .festive .hero .lead { padding-top:36px; } }
+@media (prefers-reduced-motion:reduce) { .festive body::before, .festive header::after, .festive .hero::before { animation:none; } }
+@media print { .festive body::before, .festive header::before, .festive header::after, .festive .hero::before, .festive footer::before { display:none; } }
